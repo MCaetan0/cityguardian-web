@@ -47,16 +47,21 @@
       const start = document.getElementById("start");
       const status = document.getElementById("status");
       const hostWarn = document.getElementById("hostWarn");
-      const JAR = "/CityGuardian-v5.jar";
+      // /app/ = raiz do servidor no filesystem virtual do CheerpJ
+      const JAR = "/app/CityGuardian-v5.jar";
 
       const host = location.hostname;
-      const hostOk = host === "localhost" || host === "127.0.0.1";
+      // Em https (Vercel) o Cache API funciona; o problema é http://IP-da-rede
+      const hostOk =
+        location.protocol === "https:" ||
+        host === "localhost" ||
+        host === "127.0.0.1";
       if (!hostOk) {
         hostWarn.hidden = false;
         hostWarn.innerHTML =
-          "Abra por <strong>http://127.0.0.1:8080</strong> (não pelo IP " +
+          "Em desenvolvimento, abra por <strong>http://127.0.0.1:8080</strong> (não pelo IP " +
           host +
-          "). Fora de localhost o CheerpJ quebra o cache e o áudio Java falha.";
+          "). Em http://IP o cache do CheerpJ quebra.";
       }
 
       let audioCtx = null;
