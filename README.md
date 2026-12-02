@@ -25,9 +25,7 @@ Depois abra **http://127.0.0.1:8080** (use `127.0.0.1` / `localhost`, não o IP 
 | Arquivo | Descrição |
 |---------|-----------|
 | `index.html` | UI de start, bridge de áudio JS ↔ Java e bootstrap CheerpJ |
-| `CityGuardian-v5.jar` | Build atual do jogo |
-| `CityGuardian-v3.jar` / `v4.jar` | Builds anteriores |
-| `CityGuardian.jar` | Alias do build atual |
+| `CityGuardian-v5.jar` | Build do jogo usado pelo player |
 
 ## Áudio
 
