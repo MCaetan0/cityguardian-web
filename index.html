@@ -109,6 +109,8 @@
     <script type="module">
       const NICK_RE = /^[A-Za-z0-9_-]{1,8}$/;
       const NICK_KEY = "cg_nick";
+      // HTTP path (rede) vs path virtual do CheerpJ (/app = raiz do site)
+      const JAR_URL = "/CityGuardian-v5.jar";
       const JAR = "/app/CityGuardian-v5.jar";
 
       const gate = document.getElementById("gate");
@@ -395,8 +397,16 @@
 
         gate.remove();
         status.hidden = false;
+        status.style.pointerEvents = "auto";
 
         try {
+          status.textContent = "Baixando City Guardian…";
+          const jarCheck = await fetch(JAR_URL, { method: "HEAD", cache: "no-store" });
+          if (!jarCheck.ok) {
+            throw new Error("JAR indisponível (HTTP " + jarCheck.status + ")");
+          }
+
+          status.textContent = "Carregando City Guardian…";
           await cheerpjInit({
             version: 17,
             javaProperties: ["cityguardian.softRender=true"],
@@ -411,17 +421,17 @@
           cheerpjCreateDisplay(-1, -1, document.getElementById("container"));
           status.textContent = "Iniciando jogo…";
 
-          cheerpjRunMain("jogo.Main", JAR).catch((err) => {
-            console.error(err);
-            status.hidden = false;
-            status.textContent = "Falha ao iniciar. Abra o Console (F12).";
-          });
-
-          setTimeout(() => status.remove(), 5000);
+          // Usa o Main-Class do MANIFEST (equivale a java -jar)
+          const exitCode = await cheerpjRunJar(JAR);
+          status.remove();
+          if (exitCode !== 0) {
+            console.warn("jogo encerrou com código", exitCode);
+          }
         } catch (err) {
           console.error(err);
           status.hidden = false;
-          status.textContent = "Falha ao iniciar. Abra o Console (F12).";
+          status.innerHTML =
+            "Falha ao iniciar o jogo.<br><small>Tente recarregar com Ctrl+Shift+R ou limpar dados do site.</small>";
         }
       });
     </script>
