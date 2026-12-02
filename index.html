@@ -14,44 +14,114 @@
         z-index: 3; background: #0b0b0b;
       }
       #status { pointer-events: none; z-index: 2; background: transparent; }
-      #gate .card { text-align: center; max-width: 24rem; padding: 1.5rem; }
+      #gate .card { text-align: center; max-width: 22rem; padding: 1.5rem; width: min(22rem, 92vw); }
       #gate h1 { margin: 0 0 0.5rem; font-size: 1.6rem; letter-spacing: 0.04em; }
       #gate p { margin: 0 0 1rem; color: #aaa; line-height: 1.4; }
       #gate .warn {
         margin: 0 0 1.25rem; padding: 0.75rem 0.9rem; border-radius: 8px;
         background: #3a2208; color: #ffd29a; font-size: 0.9rem; line-height: 1.35;
       }
+      #gate label {
+        display: block; text-align: left; font-size: 0.8rem; color: #9aa;
+        margin: 0 0 0.35rem; letter-spacing: 0.04em; text-transform: uppercase;
+      }
+      #nick {
+        width: 100%; box-sizing: border-box;
+        appearance: none; border: 1px solid #333; border-radius: 10px;
+        background: #151515; color: #f2f2f2;
+        padding: 0.75rem 0.9rem; font-size: 1.05rem; letter-spacing: 0.06em;
+        margin: 0 0 0.35rem; outline: none;
+      }
+      #nick:focus { border-color: #2f6fed; }
+      #nickHint { margin: 0 0 1rem; font-size: 0.8rem; color: #777; text-align: left; }
       #gate button {
         appearance: none; border: 0; cursor: pointer;
         background: #2f6fed; color: #fff; font-weight: 600;
         padding: 0.85rem 1.4rem; border-radius: 10px; font-size: 1rem;
+        width: 100%;
       }
-      #gate button:hover { filter: brightness(1.08); }
-      #gate button:disabled { opacity: 0.6; cursor: wait; }
+      #gate button:hover:not(:disabled) { filter: brightness(1.08); }
+      #gate button:disabled { opacity: 0.45; cursor: not-allowed; }
+      #board {
+        margin: 0 0 1.25rem; text-align: left;
+        border: 1px solid #222; border-radius: 10px; overflow: hidden;
+        background: #121212;
+      }
+      #board h2 {
+        margin: 0; padding: 0.65rem 0.85rem; font-size: 0.75rem;
+        letter-spacing: 0.08em; text-transform: uppercase; color: #8ab4ff;
+        border-bottom: 1px solid #222; background: #161616;
+      }
+      #board table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+      #board th, #board td { padding: 0.45rem 0.75rem; }
+      #board th { color: #666; font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+      #board td.rank { color: #888; width: 2rem; }
+      #board td.name { color: #eee; font-family: ui-monospace, monospace; letter-spacing: 0.04em; }
+      #board td.score { text-align: right; color: #ffd29a; font-variant-numeric: tabular-nums; }
+      #board .empty { padding: 0.85rem; color: #666; font-size: 0.85rem; text-align: center; }
+      #toast {
+        position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
+        z-index: 5; padding: 0.7rem 1.1rem; border-radius: 10px;
+        background: #1a2438; color: #d7e4ff; font-size: 0.9rem;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.45); opacity: 0;
+        pointer-events: none; transition: opacity 0.25s ease;
+        max-width: min(22rem, 92vw); text-align: center;
+      }
+      #toast.show { opacity: 1; }
+      #toast.ok { background: #14301f; color: #b8f0c8; }
+      #toast.miss { background: #2a2414; color: #ffd29a; }
+      #toast.err { background: #301414; color: #ffb0b0; }
     </style>
   </head>
   <body>
     <div id="gate">
       <div class="card">
         <h1>City Guardian</h1>
-        <p>Clique para liberar o áudio do navegador e iniciar o jogo.</p>
+        <p>Digite um apelido, confira o ranking e inicie o jogo.</p>
         <p id="hostWarn" class="warn" hidden></p>
-        <button id="start" type="button">Clique para jogar</button>
+
+        <div id="board" aria-live="polite">
+          <h2>Top 5</h2>
+          <div class="empty" id="boardBody">Carregando ranking…</div>
+        </div>
+
+        <label for="nick">Apelido</label>
+        <input
+          id="nick"
+          type="text"
+          maxlength="8"
+          autocomplete="username"
+          autocapitalize="off"
+          spellcheck="false"
+          inputmode="text"
+          placeholder="ex: Guardian"
+          aria-describedby="nickHint"
+        />
+        <p id="nickHint">1–8 caracteres: letras, números, _ ou -</p>
+
+        <button id="start" type="button" disabled>Clique para jogar</button>
       </div>
     </div>
     <div id="status" hidden>Carregando City Guardian…</div>
     <div id="container"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
 
     <script type="module">
+      const NICK_RE = /^[A-Za-z0-9_-]{1,8}$/;
+      const NICK_KEY = "cg_nick";
+      const JAR = "/app/CityGuardian-v5.jar";
+
       const gate = document.getElementById("gate");
       const start = document.getElementById("start");
       const status = document.getElementById("status");
       const hostWarn = document.getElementById("hostWarn");
-      // /app/ = raiz do servidor no filesystem virtual do CheerpJ
-      const JAR = "/app/CityGuardian-v5.jar";
+      const nickInput = document.getElementById("nick");
+      const boardBody = document.getElementById("boardBody");
+      const toast = document.getElementById("toast");
+
+      let playerNick = "";
 
       const host = location.hostname;
-      // Em https (Vercel) o Cache API funciona; o problema é http://IP-da-rede
       const hostOk =
         location.protocol === "https:" ||
         host === "localhost" ||
@@ -64,12 +134,119 @@
           "). Em http://IP o cache do CheerpJ quebra.";
       }
 
+      function maskNick(raw) {
+        return String(raw || "")
+          .replace(/[^A-Za-z0-9_-]/g, "")
+          .slice(0, 8);
+      }
+
+      function isValidNick(value) {
+        return NICK_RE.test(value);
+      }
+
+      function syncStart() {
+        const ok = isValidNick(nickInput.value);
+        start.disabled = !ok;
+        playerNick = ok ? nickInput.value : "";
+      }
+
+      function formatScore(n) {
+        return Number(n || 0).toLocaleString("pt-BR");
+      }
+
+      function renderBoard(scores) {
+        if (!Array.isArray(scores) || scores.length === 0) {
+          boardBody.className = "empty";
+          boardBody.textContent = "Nenhuma pontuação ainda. Seja o primeiro!";
+          return;
+        }
+        const rows = scores
+          .slice(0, 5)
+          .map(
+            (row, i) =>
+              `<tr>
+                <td class="rank">${i + 1}</td>
+                <td class="name">${escapeHtml(row.name)}</td>
+                <td class="score">${formatScore(row.score)}</td>
+              </tr>`
+          )
+          .join("");
+        boardBody.className = "";
+        boardBody.innerHTML = `<table>
+          <thead><tr><th>#</th><th>Nome</th><th>Pontuação</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      let toastTimer = null;
+      function showToast(message, kind) {
+        toast.textContent = message;
+        toast.className = "show " + (kind || "");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.className = "";
+        }, 4200);
+      }
+
+      async function loadScores() {
+        try {
+          const res = await fetch("/api/scores", { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          renderBoard(data.scores || []);
+          return data.scores || [];
+        } catch (err) {
+          console.warn("ranking", err);
+          boardBody.className = "empty";
+          boardBody.textContent = "Ranking indisponível no momento.";
+          return [];
+        }
+      }
+
+      async function submitScore(score) {
+        if (!isValidNick(playerNick)) return null;
+        const res = await fetch("/api/scores", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: playerNick, score }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Falha ao salvar");
+        return data;
+      }
+
+      nickInput.addEventListener("input", () => {
+        const masked = maskNick(nickInput.value);
+        if (nickInput.value !== masked) nickInput.value = masked;
+        syncStart();
+      });
+      nickInput.addEventListener("paste", (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData("text");
+        nickInput.value = maskNick(text);
+        syncStart();
+      });
+
+      try {
+        const saved = maskNick(localStorage.getItem(NICK_KEY) || "");
+        if (saved) nickInput.value = saved;
+      } catch {}
+      syncStart();
+      loadScores();
+
       let audioCtx = null;
-      // Ring buffer interleaved stereo float32: L,R,L,R,...
       let ring = null;
       let writePos = 0;
       let readPos = 0;
-      let capacity = 0; // samples (not frames)
+      let capacity = 0;
       let processor = null;
 
       function framesBuffered() {
@@ -99,7 +276,6 @@
           window.__cgAudioCtx = audioCtx;
           if (audioCtx.state === "suspended") await audioCtx.resume();
 
-          // ~1.5s de folga
           capacity = Math.max(44100 * 2 * 2, (audioCtx.sampleRate * 2 * 1.5) | 0);
           if (capacity % 2) capacity++;
           ring = new Float32Array(capacity);
@@ -110,7 +286,6 @@
             try { processor.disconnect(); } catch {}
           }
 
-          // ScriptProcessor mantém stream contínuo (sem milhares de BufferSource).
           const bufferSize = 2048;
           processor = audioCtx.createScriptProcessor(bufferSize, 0, 2);
           processor.onaudioprocess = (e) => {
@@ -164,7 +339,6 @@
           return [sl / 32768, sr / 32768];
         };
 
-        // Java gera 44100; o AudioContext pode ser 48000 — reamostra linear.
         const ratio = 44100 / audioCtx.sampleRate;
         if (Math.abs(ratio - 1) < 0.001) {
           for (let i = 0; i < framesIn; i++) {
@@ -190,7 +364,31 @@
         return framesBuffered();
       }
 
+      async function Java_jogo_TelaFim_jsSubmitScore(lib, pontos, onda, abates, vitoria) {
+        const score = Number(pontos) | 0;
+        try {
+          const data = await submitScore(score);
+          if (!data) return;
+          if (data.scores) renderBoard(data.scores);
+          if (data.accepted) {
+            const place = data.place ? ` (#${data.place})` : "";
+            showToast(`Pontuação salva${place}: ${playerNick} — ${formatScore(score)}`, "ok");
+          } else {
+            showToast("Pontuação fora do top 5 desta vez.", "miss");
+          }
+        } catch (err) {
+          console.error("submitScore", err);
+          showToast("Não foi possível salvar a pontuação.", "err");
+        }
+      }
+
       start.addEventListener("click", async () => {
+        if (!isValidNick(nickInput.value)) return;
+        playerNick = nickInput.value;
+        try {
+          localStorage.setItem(NICK_KEY, playerNick);
+        } catch {}
+
         start.disabled = true;
         start.textContent = "Abrindo…";
         await unlockAudio();
@@ -206,6 +404,7 @@
               Java_jogo_Audio_jsAudioInit,
               Java_jogo_Audio_jsAudioWrite,
               Java_jogo_Audio_jsAudioBufferedFrames,
+              Java_jogo_TelaFim_jsSubmitScore,
             },
           });
 

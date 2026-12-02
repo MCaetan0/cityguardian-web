@@ -1,0 +1,10 @@
+{
+  "name": "cityguardian-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "City Guardian web player with top-5 leaderboard",
+  "dependencies": {
+    "@upstash/redis": "^1.34.0"
+  }
+}

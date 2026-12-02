@@ -13,3 +13,7 @@ Desktop.ini
 *.log
 .env
 .env.*
+
+# Node
+node_modules/
+.vercel/
