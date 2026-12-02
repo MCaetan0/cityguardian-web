@@ -34,34 +34,66 @@
       }
       #nick:focus { border-color: #2f6fed; }
       #nickHint { margin: 0 0 1rem; font-size: 0.8rem; color: #777; text-align: left; }
-      #gate button {
+      #gate .actions { display: grid; gap: 0.65rem; }
+      #gate button, #rankOpen, #rankClose {
         appearance: none; border: 0; cursor: pointer;
-        background: #2f6fed; color: #fff; font-weight: 600;
-        padding: 0.85rem 1.4rem; border-radius: 10px; font-size: 1rem;
-        width: 100%;
+        font-weight: 600; border-radius: 10px; font-size: 1rem;
       }
-      #gate button:hover:not(:disabled) { filter: brightness(1.08); }
-      #gate button:disabled { opacity: 0.45; cursor: not-allowed; }
-      #board {
-        margin: 0 0 1.25rem; text-align: left;
-        border: 1px solid #222; border-radius: 10px; overflow: hidden;
-        background: #121212;
+      #start {
+        background: #2f6fed; color: #fff;
+        padding: 0.85rem 1.4rem; width: 100%;
       }
-      #board h2 {
-        margin: 0; padding: 0.65rem 0.85rem; font-size: 0.75rem;
-        letter-spacing: 0.08em; text-transform: uppercase; color: #8ab4ff;
-        border-bottom: 1px solid #222; background: #161616;
+      #start:hover:not(:disabled) { filter: brightness(1.08); }
+      #start:disabled { opacity: 0.45; cursor: not-allowed; }
+      #gateRankBtn {
+        background: transparent; color: #9ec0ff;
+        border: 1px solid #2a3a55 !important;
+        padding: 0.7rem 1.2rem; width: 100%;
       }
-      #board table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-      #board th, #board td { padding: 0.45rem 0.75rem; }
-      #board th { color: #666; font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
-      #board td.rank { color: #888; width: 2rem; }
-      #board td.name { color: #eee; font-family: ui-monospace, monospace; letter-spacing: 0.04em; }
-      #board td.score { text-align: right; color: #ffd29a; font-variant-numeric: tabular-nums; }
-      #board .empty { padding: 0.85rem; color: #666; font-size: 0.85rem; text-align: center; }
+      #gateRankBtn:hover { background: #151b28; }
+      #rankOpen {
+        position: fixed; top: 0.85rem; right: 0.85rem; z-index: 6;
+        background: #1a2438; color: #d7e4ff;
+        padding: 0.55rem 0.9rem; font-size: 0.85rem;
+        border: 1px solid #2f4060;
+        box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+      }
+      #rankOpen:hover { filter: brightness(1.1); }
+      #rankModal {
+        position: fixed; inset: 0; z-index: 7;
+        display: none; place-items: center;
+        background: rgba(0,0,0,0.62);
+        padding: 1rem;
+      }
+      #rankModal.open { display: grid; }
+      #rankModal .panel {
+        width: min(22rem, 92vw); background: #121212;
+        border: 1px solid #2a2a2a; border-radius: 12px; overflow: hidden;
+        box-shadow: 0 16px 40px rgba(0,0,0,0.5);
+      }
+      #rankModal .head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 0.75rem 0.9rem; border-bottom: 1px solid #222; background: #161616;
+      }
+      #rankModal .head h2 {
+        margin: 0; font-size: 0.8rem; letter-spacing: 0.08em;
+        text-transform: uppercase; color: #8ab4ff;
+      }
+      #rankClose {
+        background: transparent; color: #aaa; padding: 0.25rem 0.5rem; font-size: 0.9rem;
+      }
+      #rankClose:hover { color: #fff; }
+      #boardBody { text-align: left; }
+      #boardBody table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+      #boardBody th, #boardBody td { padding: 0.5rem 0.85rem; }
+      #boardBody th { color: #666; font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+      #boardBody td.rank { color: #888; width: 2rem; }
+      #boardBody td.name { color: #eee; font-family: ui-monospace, monospace; letter-spacing: 0.04em; }
+      #boardBody td.score { text-align: right; color: #ffd29a; font-variant-numeric: tabular-nums; }
+      #boardBody.empty { padding: 1rem 0.85rem; color: #666; font-size: 0.85rem; text-align: center; }
       #toast {
         position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
-        z-index: 5; padding: 0.7rem 1.1rem; border-radius: 10px;
+        z-index: 8; padding: 0.7rem 1.1rem; border-radius: 10px;
         background: #1a2438; color: #d7e4ff; font-size: 0.9rem;
         box-shadow: 0 8px 24px rgba(0,0,0,0.45); opacity: 0;
         pointer-events: none; transition: opacity 0.25s ease;
@@ -77,13 +109,8 @@
     <div id="gate">
       <div class="card">
         <h1>City Guardian</h1>
-        <p>Digite um apelido, confira o ranking e inicie o jogo.</p>
+        <p>Digite um apelido e inicie o jogo. O ranking Top 5 fica disponível a qualquer momento.</p>
         <p id="hostWarn" class="warn" hidden></p>
-
-        <div id="board" aria-live="polite">
-          <h2>Top 5</h2>
-          <div class="empty" id="boardBody">Carregando ranking…</div>
-        </div>
 
         <label for="nick">Apelido</label>
         <input
@@ -99,9 +126,24 @@
         />
         <p id="nickHint">1–8 caracteres: letras, números, _ ou -</p>
 
-        <button id="start" type="button" disabled>Clique para jogar</button>
+        <div class="actions">
+          <button id="start" type="button" disabled>Clique para jogar</button>
+          <button id="gateRankBtn" type="button">Ver ranking Top 5</button>
+        </div>
       </div>
     </div>
+
+    <button id="rankOpen" type="button" hidden>Top 5</button>
+    <div id="rankModal" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
+      <div class="panel">
+        <div class="head">
+          <h2 id="rankTitle">Top 5</h2>
+          <button id="rankClose" type="button" aria-label="Fechar">Fechar</button>
+        </div>
+        <div id="boardBody" class="empty" aria-live="polite">Carregando ranking…</div>
+      </div>
+    </div>
+
     <div id="status" hidden>Carregando City Guardian…</div>
     <div id="container"></div>
     <div id="toast" role="status" aria-live="polite"></div>
@@ -120,8 +162,13 @@
       const nickInput = document.getElementById("nick");
       const boardBody = document.getElementById("boardBody");
       const toast = document.getElementById("toast");
+      const rankModal = document.getElementById("rankModal");
+      const rankOpen = document.getElementById("rankOpen");
+      const rankClose = document.getElementById("rankClose");
+      const gateRankBtn = document.getElementById("gateRankBtn");
 
       let playerNick = "";
+      let latestScores = [];
 
       const host = location.hostname;
       const hostOk =
@@ -157,12 +204,13 @@
       }
 
       function renderBoard(scores) {
-        if (!Array.isArray(scores) || scores.length === 0) {
+        latestScores = Array.isArray(scores) ? scores : [];
+        if (latestScores.length === 0) {
           boardBody.className = "empty";
           boardBody.textContent = "Nenhuma pontuação ainda. Seja o primeiro!";
           return;
         }
-        const rows = scores
+        const rows = latestScores
           .slice(0, 5)
           .map(
             (row, i) =>
@@ -178,6 +226,17 @@
           <thead><tr><th>#</th><th>Nome</th><th>Pontuação</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>`;
+      }
+
+      async function openRanking() {
+        rankModal.classList.add("open");
+        boardBody.className = "empty";
+        boardBody.textContent = "Atualizando ranking…";
+        await loadScores();
+      }
+
+      function closeRanking() {
+        rankModal.classList.remove("open");
       }
 
       function escapeHtml(s) {
@@ -242,7 +301,18 @@
         if (saved) nickInput.value = saved;
       } catch {}
       syncStart();
-      loadScores();
+
+      gateRankBtn.addEventListener("click", () => openRanking());
+      rankOpen.addEventListener("click", () => openRanking());
+      rankClose.addEventListener("click", () => closeRanking());
+      rankModal.addEventListener("click", (e) => {
+        if (e.target === rankModal) closeRanking();
+      });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && rankModal.classList.contains("open")) {
+          closeRanking();
+        }
+      });
 
       let audioCtx = null;
       let ring = null;
@@ -374,9 +444,9 @@
           if (data.scores) renderBoard(data.scores);
           if (data.accepted) {
             const place = data.place ? ` (#${data.place})` : "";
-            showToast(`Pontuação salva${place}: ${playerNick} — ${formatScore(score)}`, "ok");
+            showToast(`Pontuação salva${place}: ${playerNick} — ${formatScore(score)} · ver Top 5`, "ok");
           } else {
-            showToast("Pontuação fora do top 5 desta vez.", "miss");
+            showToast("Pontuação fora do top 5. Abra Top 5 para conferir.", "miss");
           }
         } catch (err) {
           console.error("submitScore", err);
@@ -396,6 +466,7 @@
         await unlockAudio();
 
         gate.remove();
+        rankOpen.hidden = false;
         status.hidden = false;
 
         try {
