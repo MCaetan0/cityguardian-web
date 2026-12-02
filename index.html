@@ -397,7 +397,6 @@
 
         gate.remove();
         status.hidden = false;
-        status.style.pointerEvents = "auto";
 
         try {
           status.textContent = "Baixando City Guardian…";
@@ -421,15 +420,23 @@
           cheerpjCreateDisplay(-1, -1, document.getElementById("container"));
           status.textContent = "Iniciando jogo…";
 
-          // Usa o Main-Class do MANIFEST (equivale a java -jar)
-          const exitCode = await cheerpjRunJar(JAR);
-          status.remove();
-          if (exitCode !== 0) {
-            console.warn("jogo encerrou com código", exitCode);
-          }
+          // cheerpjRunJar só resolve quando o jogo fecha — não await antes de liberar a UI
+          cheerpjRunJar(JAR).catch((err) => {
+            console.error(err);
+            status.hidden = false;
+            status.style.pointerEvents = "auto";
+            status.innerHTML =
+              "Falha ao iniciar o jogo.<br><small>Tente recarregar com Ctrl+Shift+R.</small>";
+          });
+
+          // Some o overlay assim que a tela Java já deve estar visível
+          setTimeout(() => {
+            if (status.isConnected) status.remove();
+          }, 1800);
         } catch (err) {
           console.error(err);
           status.hidden = false;
+          status.style.pointerEvents = "auto";
           status.innerHTML =
             "Falha ao iniciar o jogo.<br><small>Tente recarregar com Ctrl+Shift+R ou limpar dados do site.</small>";
         }
