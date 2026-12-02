@@ -15,6 +15,8 @@ Player web do jogo **City Guardian**, rodando o JAR Java no navegador via [Cheer
 3. Clique em **Clique para jogar** (libera o áudio e inicia o CheerpJ)
 4. Ao terminar a partida, a pontuação é enviada automaticamente; se entrar no top 5, o ranking atualiza
 
+No celular (toque como entrada principal) aparecem setas para andar, o botão **Atirar** (segurar faz rajada) e **II** para pausar. No computador continuam teclado e mouse. Para ver esses controles no PC, abra com `?touch=1`.
+
 ## Desenvolvimento local
 
 ```bash
@@ -61,6 +63,7 @@ Sem Redis, o jogo roda normalmente; o GET do ranking volta vazio e o POST respon
 
 - Áudio: `jsAudioInit` / `jsAudioWrite` / `jsAudioBufferedFrames`
 - Ranking: ao abrir `TelaFim`, o Java chama `jsSubmitScore`; o JS usa o apelido do gate e faz `POST /api/scores`
+- Toque: com `cityguardian.touch=true`, o Java lê `jsControles` (setas, tiro e pausa) a cada quadro
 
 ## Licença
 

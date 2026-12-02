@@ -100,6 +100,59 @@
         max-width: min(22rem, 92vw); text-align: center;
       }
       #toast.show { opacity: 1; }
+      html, body { overscroll-behavior: none; }
+      #container, #container canvas { touch-action: none; }
+      #touch {
+        position: fixed; inset: 0; z-index: 5; pointer-events: none;
+      }
+      #touch[hidden] { display: none; }
+      #pad, #fireBtn, #pauseTouch {
+        pointer-events: auto; touch-action: none; user-select: none;
+        -webkit-user-select: none; -webkit-touch-callout: none;
+      }
+      #pad {
+        position: fixed;
+        left: max(0.55rem, env(safe-area-inset-left));
+        bottom: max(0.55rem, env(safe-area-inset-bottom));
+        width: 168px; height: 168px;
+        display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr 1fr;
+        border-radius: 28px; background: rgba(8, 12, 20, 0.42);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      #pad span {
+        display: grid; place-items: center; font-size: 1.55rem; line-height: 1;
+        color: #e7eefc; pointer-events: none;
+      }
+      #pad span.on {
+        color: #fff; background: rgba(47, 111, 237, 0.72); border-radius: 16px;
+      }
+      #fireBtn {
+        position: fixed;
+        right: max(0.85rem, env(safe-area-inset-right));
+        bottom: max(1.35rem, env(safe-area-inset-bottom));
+        width: 108px; height: 108px; border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        background: #2f6fed; color: #fff; font-weight: 800;
+        letter-spacing: 0.06em; font-size: 0.82rem;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      }
+      #fireBtn.on { filter: brightness(1.18); transform: scale(0.96); }
+      #pauseTouch {
+        position: fixed;
+        top: max(0.85rem, env(safe-area-inset-top));
+        left: max(0.85rem, env(safe-area-inset-left));
+        width: 52px; height: 44px; border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(16, 22, 34, 0.72); color: #e7eefc;
+        font-weight: 800; letter-spacing: 0.12em; font-size: 0.85rem;
+      }
+      #pauseTouch.on { background: #2f6fed; }
+      @media (max-height: 430px) {
+        #pad { width: 128px; height: 128px; }
+        #pad span { font-size: 1.2rem; }
+        #fireBtn { width: 84px; height: 84px; font-size: 0.7rem; }
+      }
       #toast.ok { background: #14301f; color: #b8f0c8; }
       #toast.miss { background: #2a2414; color: #ffd29a; }
       #toast.err { background: #301414; color: #ffb0b0; }
@@ -110,6 +163,7 @@
       <div class="card">
         <h1>City Guardian</h1>
         <p>Digite um apelido e inicie o jogo. O ranking Top 5 fica disponível a qualquer momento.</p>
+        <p id="touchHint" hidden>No celular, as setas andam e o botão Atirar dispara. Segure para rajada.</p>
         <p id="hostWarn" class="warn" hidden></p>
 
         <label for="nick">Apelido</label>
@@ -146,6 +200,15 @@
 
     <div id="status" hidden>Carregando City Guardian…</div>
     <div id="container"></div>
+    <div id="touch" hidden>
+      <div id="pad" role="group" aria-label="Direção">
+        <span></span><span data-bit="4">↑</span><span></span>
+        <span data-bit="1">←</span><span></span><span data-bit="2">→</span>
+        <span></span><span data-bit="8">↓</span><span></span>
+      </div>
+      <button id="fireBtn" type="button" tabindex="-1">ATIRAR</button>
+      <button id="pauseTouch" type="button" tabindex="-1" aria-label="Pausa">II</button>
+    </div>
     <div id="toast" role="status" aria-live="polite"></div>
 
     <script type="module">
@@ -154,6 +217,15 @@
       // HTTP path (rede) vs path virtual do CheerpJ (/app = raiz do site)
       const JAR_URL = "/CityGuardian-v5.jar";
       const JAR = "/app/CityGuardian-v5.jar";
+
+      function detectMobile() {
+        const q = new URLSearchParams(location.search).get("touch");
+        if (q === "1") return true;
+        if (q === "0") return false;
+        return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      }
+
+      const mobile = detectMobile();
 
       const gate = document.getElementById("gate");
       const start = document.getElementById("start");
@@ -166,6 +238,16 @@
       const rankOpen = document.getElementById("rankOpen");
       const rankClose = document.getElementById("rankClose");
       const gateRankBtn = document.getElementById("gateRankBtn");
+      const touchUi = document.getElementById("touch");
+      const pad = document.getElementById("pad");
+      const fireBtn = document.getElementById("fireBtn");
+      const pauseTouch = document.getElementById("pauseTouch");
+      const touchHint = document.getElementById("touchHint");
+
+      if (mobile) {
+        start.textContent = "Toque para jogar";
+        touchHint.hidden = false;
+      }
 
       let playerNick = "";
       let latestScores = [];
@@ -436,6 +518,93 @@
         return framesBuffered();
       }
 
+      // Máscara lida pelo Java: 1 esq, 2 dir, 4 cima, 8 baixo, 16 atirar, 32 pausa
+      let touchBits = 0;
+      const padPointers = new Map();
+      const firePointers = new Set();
+      const pausePointers = new Set();
+
+      function zoneBits(e) {
+        const r = pad.getBoundingClientRect();
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height / 2);
+        const dead = r.width * 0.16;
+        if (dx * dx + dy * dy < dead * dead) return 0;
+        const ax = Math.abs(dx);
+        const ay = Math.abs(dy);
+        let bits = 0;
+        if (ax > ay * 0.45) bits |= dx < 0 ? 1 : 2;
+        if (ay > ax * 0.45) bits |= dy < 0 ? 4 : 8;
+        return bits;
+      }
+
+      function syncTouch() {
+        let bits = 0;
+        for (const v of padPointers.values()) bits |= v;
+        if (firePointers.size) bits |= 16;
+        if (pausePointers.size) bits |= 32;
+        touchBits = bits;
+        for (const el of pad.querySelectorAll("[data-bit]")) {
+          el.classList.toggle("on", (bits & Number(el.dataset.bit)) !== 0);
+        }
+        fireBtn.classList.toggle("on", firePointers.size > 0);
+        pauseTouch.classList.toggle("on", pausePointers.size > 0);
+      }
+
+      function bindHold(el, onDown, onMove, onUp) {
+        const active = new Set();
+        const down = (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          el.setPointerCapture(e.pointerId);
+          active.add(e.pointerId);
+          onDown(e);
+          syncTouch();
+        };
+        const move = (e) => {
+          if (!active.has(e.pointerId)) return;
+          e.preventDefault();
+          onMove(e);
+          syncTouch();
+        };
+        const up = (e) => {
+          if (!active.has(e.pointerId)) return;
+          active.delete(e.pointerId);
+          onUp(e);
+          syncTouch();
+        };
+        el.addEventListener("pointerdown", down);
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", up);
+        el.addEventListener("pointercancel", up);
+        el.addEventListener("lostpointercapture", up);
+        el.addEventListener("contextmenu", (e) => e.preventDefault());
+      }
+
+      bindHold(
+        pad,
+        (e) => padPointers.set(e.pointerId, zoneBits(e)),
+        (e) => padPointers.set(e.pointerId, zoneBits(e)),
+        (e) => padPointers.delete(e.pointerId)
+      );
+      bindHold(
+        fireBtn,
+        (e) => firePointers.add(e.pointerId),
+        () => {},
+        (e) => firePointers.delete(e.pointerId)
+      );
+      bindHold(
+        pauseTouch,
+        (e) => pausePointers.add(e.pointerId),
+        () => {},
+        (e) => pausePointers.delete(e.pointerId)
+      );
+
+      function Java_jogo_Entrada_jsControles() {
+        return touchBits;
+      }
+
       async function Java_jogo_TelaFim_jsSubmitScore(lib, pontos, onda, abates, vitoria) {
         const score = Number(pontos) | 0;
         try {
@@ -468,6 +637,7 @@
         gate.remove();
         rankOpen.hidden = false;
         status.hidden = false;
+        if (mobile) touchUi.hidden = false;
 
         try {
           status.textContent = "Baixando City Guardian…";
@@ -479,11 +649,15 @@
           status.textContent = "Carregando City Guardian…";
           await cheerpjInit({
             version: 17,
-            javaProperties: ["cityguardian.softRender=true"],
+            javaProperties: [
+              "cityguardian.softRender=true",
+              "cityguardian.touch=" + (mobile ? "true" : "false"),
+            ],
             natives: {
               Java_jogo_Audio_jsAudioInit,
               Java_jogo_Audio_jsAudioWrite,
               Java_jogo_Audio_jsAudioBufferedFrames,
+              Java_jogo_Entrada_jsControles,
               Java_jogo_TelaFim_jsSubmitScore,
             },
           });
