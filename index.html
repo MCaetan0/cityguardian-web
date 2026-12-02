@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>City Guardian</title>
+    <link rel="icon" href="data:," />
+    <script src="https://cjrtnc.leaningtech.com/5.0/loader.js"></script>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0b0b; color: #e8e8e8; font-family: system-ui, sans-serif; }
+      #container { width: 100vw; height: 100svh; }
+      #gate, #status {
+        position: fixed; inset: 0; display: grid; place-items: center;
+        z-index: 3; background: #0b0b0b;
+      }
+      #status { pointer-events: none; z-index: 2; background: transparent; }
+      #gate .card { text-align: center; max-width: 24rem; padding: 1.5rem; }
+      #gate h1 { margin: 0 0 0.5rem; font-size: 1.6rem; letter-spacing: 0.04em; }
+      #gate p { margin: 0 0 1rem; color: #aaa; line-height: 1.4; }
+      #gate .warn {
+        margin: 0 0 1.25rem; padding: 0.75rem 0.9rem; border-radius: 8px;
+        background: #3a2208; color: #ffd29a; font-size: 0.9rem; line-height: 1.35;
+      }
+      #gate button {
+        appearance: none; border: 0; cursor: pointer;
+        background: #2f6fed; color: #fff; font-weight: 600;
+        padding: 0.85rem 1.4rem; border-radius: 10px; font-size: 1rem;
+      }
+      #gate button:hover { filter: brightness(1.08); }
+      #gate button:disabled { opacity: 0.6; cursor: wait; }
+    </style>
+  </head>
+  <body>
+    <div id="gate">
+      <div class="card">
+        <h1>City Guardian</h1>
+        <p>Clique para liberar o áudio do navegador e iniciar o jogo.</p>
+        <p id="hostWarn" class="warn" hidden></p>
+        <button id="start" type="button">Clique para jogar</button>
+      </div>
+    </div>
+    <div id="status" hidden>Carregando City Guardian…</div>
+    <div id="container"></div>
+
+    <script type="module">
+      const gate = document.getElementById("gate");
+      const start = document.getElementById("start");
+      const status = document.getElementById("status");
+      const hostWarn = document.getElementById("hostWarn");
+      const JAR = "/CityGuardian-v5.jar";
+
+      const host = location.hostname;
+      const hostOk = host === "localhost" || host === "127.0.0.1";
+      if (!hostOk) {
+        hostWarn.hidden = false;
+        hostWarn.innerHTML =
+          "Abra por <strong>http://127.0.0.1:8080</strong> (não pelo IP " +
+          host +
+          "). Fora de localhost o CheerpJ quebra o cache e o áudio Java falha.";
+      }
+
+      let audioCtx = null;
+      // Ring buffer interleaved stereo float32: L,R,L,R,...
+      let ring = null;
+      let writePos = 0;
+      let readPos = 0;
+      let capacity = 0; // samples (not frames)
+      let processor = null;
+
+      function framesBuffered() {
+        if (!capacity) return 0;
+        const usedSamples = (writePos - readPos + capacity) % capacity;
+        return (usedSamples / 2) | 0;
+      }
+
+      async function unlockAudio() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = window.__cgAudioCtx || new AC({ sampleRate: 44100 });
+        window.__cgAudioCtx = audioCtx;
+        await audioCtx.resume();
+        const buf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(audioCtx.destination);
+        src.start(0);
+      }
+
+      async function Java_jogo_Audio_jsAudioInit(lib) {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          audioCtx = window.__cgAudioCtx || audioCtx || new AC({ sampleRate: 44100 });
+          window.__cgAudioCtx = audioCtx;
+          if (audioCtx.state === "suspended") await audioCtx.resume();
+
+          // ~1.5s de folga
+          capacity = Math.max(44100 * 2 * 2, (audioCtx.sampleRate * 2 * 1.5) | 0);
+          if (capacity % 2) capacity++;
+          ring = new Float32Array(capacity);
+          writePos = 0;
+          readPos = 0;
+
+          if (processor) {
+            try { processor.disconnect(); } catch {}
+          }
+
+          // ScriptProcessor mantém stream contínuo (sem milhares de BufferSource).
+          const bufferSize = 2048;
+          processor = audioCtx.createScriptProcessor(bufferSize, 0, 2);
+          processor.onaudioprocess = (e) => {
+            const L = e.outputBuffer.getChannelData(0);
+            const R = e.outputBuffer.getChannelData(1);
+            const n = L.length;
+            for (let i = 0; i < n; i++) {
+              const used = (writePos - readPos + capacity) % capacity;
+              if (used < 2) {
+                L[i] = 0;
+                R[i] = 0;
+              } else {
+                L[i] = ring[readPos];
+                readPos = (readPos + 1) % capacity;
+                R[i] = ring[readPos];
+                readPos = (readPos + 1) % capacity;
+              }
+            }
+          };
+          processor.connect(audioCtx.destination);
+          console.log("JS audio ring ready", audioCtx.sampleRate, "capFrames", capacity / 2);
+          return true;
+        } catch (err) {
+          console.error("jsAudioInit", err);
+          return false;
+        }
+      }
+
+      function pushFrame(l, r) {
+        const used = (writePos - readPos + capacity) % capacity;
+        if (used >= capacity - 4) return false;
+        ring[writePos] = l;
+        writePos = (writePos + 1) % capacity;
+        ring[writePos] = r;
+        writePos = (writePos + 1) % capacity;
+        return true;
+      }
+
+      async function Java_jogo_Audio_jsAudioWrite(lib, samples, len) {
+        if (!ring || !audioCtx) return;
+        const n = Number(len);
+        const framesIn = (n / 4) | 0;
+        if (framesIn <= 0) return;
+
+        const decode = (i) => {
+          const o = i * 4;
+          let sl = samples[o] | (samples[o + 1] << 8);
+          let sr = samples[o + 2] | (samples[o + 3] << 8);
+          if (sl >= 0x8000) sl -= 0x10000;
+          if (sr >= 0x8000) sr -= 0x10000;
+          return [sl / 32768, sr / 32768];
+        };
+
+        // Java gera 44100; o AudioContext pode ser 48000 — reamostra linear.
+        const ratio = 44100 / audioCtx.sampleRate;
+        if (Math.abs(ratio - 1) < 0.001) {
+          for (let i = 0; i < framesIn; i++) {
+            const [l, r] = decode(i);
+            if (!pushFrame(l, r)) break;
+          }
+          return;
+        }
+
+        const framesOut = Math.round(framesIn / ratio);
+        for (let o = 0; o < framesOut; o++) {
+          const srcPos = o * ratio;
+          const i0 = Math.min(framesIn - 1, srcPos | 0);
+          const i1 = Math.min(framesIn - 1, i0 + 1);
+          const f = srcPos - i0;
+          const [l0, r0] = decode(i0);
+          const [l1, r1] = decode(i1);
+          if (!pushFrame(l0 + (l1 - l0) * f, r0 + (r1 - r0) * f)) break;
+        }
+      }
+
+      async function Java_jogo_Audio_jsAudioBufferedFrames(lib) {
+        return framesBuffered();
+      }
+
+      start.addEventListener("click", async () => {
+        start.disabled = true;
+        start.textContent = "Abrindo…";
+        await unlockAudio();
+
+        gate.remove();
+        status.hidden = false;
+
+        try {
+          await cheerpjInit({
+            version: 17,
+            javaProperties: ["cityguardian.softRender=true"],
+            natives: {
+              Java_jogo_Audio_jsAudioInit,
+              Java_jogo_Audio_jsAudioWrite,
+              Java_jogo_Audio_jsAudioBufferedFrames,
+            },
+          });
+
+          cheerpjCreateDisplay(-1, -1, document.getElementById("container"));
+          status.textContent = "Iniciando jogo…";
+
+          cheerpjRunMain("jogo.Main", JAR).catch((err) => {
+            console.error(err);
+            status.hidden = false;
+            status.textContent = "Falha ao iniciar. Abra o Console (F12).";
+          });
+
+          setTimeout(() => status.remove(), 5000);
+        } catch (err) {
+          console.error(err);
+          status.hidden = false;
+          status.textContent = "Falha ao iniciar. Abra o Console (F12).";
+        }
+      });
+    </script>
+  </body>
+</html>
